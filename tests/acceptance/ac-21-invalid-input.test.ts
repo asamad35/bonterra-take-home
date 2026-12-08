@@ -7,6 +7,8 @@ import {
   expectFundTotalsMatchRequests,
   fails,
   fundLine,
+  listRequests,
+  ok,
   requestCount,
 } from '../helpers/t4-tools.js';
 
@@ -17,7 +19,7 @@ import {
 //     idempotency_key  missing, 7 characters, 65 characters
 //     participant_id   missing
 //   Each call fails with 400 VALIDATION_ERROR. Afterwards list_requests is empty.
-// list_requests is built in parallel (T3), so "empty" is counted in the table.
+// The table is counted too: list_requests shows the caller's nonprofit only, the count covers all.
 
 let t: TestDatabase;
 beforeEach(() => {
@@ -87,11 +89,12 @@ describe('AC-21: invalid input changes nothing', () => {
     expect({ status: error?.status, code: error?.code }).toEqual({ status: 400, code: 'VALIDATION_ERROR' });
   });
 
-  it('AC-21: after every invalid call, no request exists and no fund total changed', () => {
+  it('AC-21: after every invalid call, list_requests is empty and no fund total changed', () => {
     for (const [, raw] of INVALID) {
       fails(callTool(t.db, 'a_caseworker_1', createRequestTool, raw), 400, 'VALIDATION_ERROR');
     }
 
+    expect(ok(listRequests(t.db, {}, 'a_caseworker_1'))).toEqual({ requests: [], has_more: false });
     expect(requestCount(t.db)).toBe(0);
     expect(fundLine(t.db, 'a_fund_1')).toBe('0.00 / 0.00 / 10000.00');
     expect(fundLine(t.db, 'a_fund_2')).toBe('0.00 / 0.00 / 500.00');

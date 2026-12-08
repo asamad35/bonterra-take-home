@@ -72,11 +72,12 @@ function handler({ db, caller }: ToolContext, input: Input): Output {
       );
     }
 
-    // 5. Insert, PENDING, created by the caller.
+    // 5. Insert, PENDING, created by the caller. better-sqlite3 binds a JS number as REAL; CAST
+    //    stores the amount as an integer without relying on the column's affinity (INPUT-2).
     const id = randomUUID();
     db.prepare(
       `INSERT INTO requests (id, nonprofit_id, participant_id, fund_id, purpose, amount_cents, idempotency_key, status, created_by, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, 'PENDING', ?, ?)`,
+       VALUES (?, ?, ?, ?, ?, CAST(? AS INTEGER), ?, 'PENDING', ?, ?)`,
     ).run(
       id,
       caller.nonprofitId,

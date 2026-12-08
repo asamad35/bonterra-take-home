@@ -1,11 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { REQUEST_SELECT, formatRequest, type RequestRow } from '../../src/core/format.js';
 import { createTestDatabase, type TestDatabase } from '../helpers/database.js';
 import {
   ISO_UTC_MS,
   expectFundTotalsMatchRequests,
   fails,
   fundLine,
+  getRequest,
   newRequestId,
   ok,
   reject,
@@ -17,9 +17,6 @@ import {
 //   When   a_manager_1 calls reject_request with reason "Outside this fund's purpose"
 //   Then   status REJECTED; rejection_reason holds the text; decided_by: a_manager_1.
 //          a_fund_2 is 0.00 / 0.00 / 500.00. get_request returns the same reason.
-//
-// get_request is built in parallel (T3), so the last point reads the request the way get_request
-// does: the shared select and formatter, inside the caller's nonprofit. T6 checks it through MCP.
 
 let t: TestDatabase;
 beforeEach(() => {
@@ -57,16 +54,17 @@ describe('AC-02: create, reject with a reason', () => {
     expectFundTotalsMatchRequests(t.db);
   });
 
-  it('AC-02: the reason is stored with the request, so reading the request returns the same reason', () => {
+  it('AC-02: get_request returns the same reason, whichever role of the nonprofit reads it', () => {
     const id = pendingOnFund2();
     const { request } = ok(reject(t.db, id, REASON));
 
+    for (const staffId of ['a_manager_1', 'a_caseworker_1', 'a_finance_1']) {
+      const read = ok(getRequest(t.db, id, staffId));
+      expect(read.request.rejection_reason, staffId).toBe(REASON);
+      expect(read.request, staffId).toEqual(request);
+    }
+    // The reason is stored with the request itself (REQ-7).
     expect(storedRequest(t.db, id)).toMatchObject({ status: 'REJECTED', rejection_reason: REASON, decided_by: 'a_manager_1' });
-    const row = t.db
-      .prepare<[string, string], RequestRow>(`${REQUEST_SELECT} WHERE r.id = ? AND r.nonprofit_id = ?`)
-      .get(id, 'nonprofit_a');
-    expect(row).toBeDefined();
-    expect(formatRequest(row as RequestRow)).toEqual(request);
     expectFundTotalsMatchRequests(t.db);
   });
 

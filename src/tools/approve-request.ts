@@ -49,10 +49,11 @@ function handler({ db, caller }: ToolContext, input: Input): Output {
     }
 
     // 3. Reserve the full amount, only if enough is available: check and update are one statement.
+    //    better-sqlite3 binds a JS number as REAL; CAST keeps the sum and the check in integers (INPUT-2).
     const reserved = db
       .prepare(
-        `UPDATE funds SET committed_cents = committed_cents + ?
-          WHERE id = ? AND nonprofit_id = ? AND allocation_cents - committed_cents - paid_cents >= ?`,
+        `UPDATE funds SET committed_cents = committed_cents + CAST(? AS INTEGER)
+          WHERE id = ? AND nonprofit_id = ? AND allocation_cents - committed_cents - paid_cents >= CAST(? AS INTEGER)`,
       )
       .run(request.amount_cents, request.fund_id, caller.nonprofitId, request.amount_cents);
     if (reserved.changes === 0) {

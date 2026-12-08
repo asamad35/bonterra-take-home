@@ -6,6 +6,7 @@ import {
   expectFundTotalsMatchRequests,
   fails,
   fundLine,
+  listRequests,
   ok,
   requestCount,
   storedRequest,
@@ -15,6 +16,7 @@ import {
 //   Given  a $300.00 request created with K1
 //   When   the call is repeated with K1 but amount: "500.00"
 //   Then   409 IDEMPOTENCY_CONFLICT. Still exactly one request, amount "300.00".
+// "Exactly one request" is checked with list_requests, and by counting the table (all nonprofits).
 
 let t: TestDatabase;
 beforeEach(() => {
@@ -38,6 +40,9 @@ describe('AC-10: key reused with different data', () => {
 
     fails(create({ ...INPUT, amount: '500.00' }), 409, 'IDEMPOTENCY_CONFLICT');
 
+    const listed = ok(listRequests(t.db, {}, 'a_caseworker_1'));
+    expect(listed).toEqual({ requests: [first.request], has_more: false });
+    expect(listed.requests[0].amount).toBe('300.00');
     expect(requestCount(t.db)).toBe(1);
     expect(storedRequest(t.db, first.request.id)).toMatchObject({ amount_cents: 30000, status: 'PENDING' });
     // The original data still retries cleanly, and the amount is still "300.00".
@@ -57,6 +62,7 @@ describe('AC-10: key reused with different data', () => {
       fails(create({ ...INPUT, ...changed }), 409, 'IDEMPOTENCY_CONFLICT');
     }
 
+    expect(ok(listRequests(t.db, {}, 'a_caseworker_1'))).toEqual({ requests: [first.request], has_more: false });
     expect(requestCount(t.db)).toBe(1);
     expect(storedRequest(t.db, first.request.id)).toMatchObject({
       participant_id: 'a_participant_1',

@@ -59,9 +59,10 @@ function handler({ db, caller }: ToolContext, input: Input): Output {
     }
 
     // 4. Move the full amount from committed to paid; available does not change (FUND-5).
+    //    better-sqlite3 binds a JS number as REAL; CAST keeps both sums in integers (INPUT-2).
     const moved = db
       .prepare(
-        `UPDATE funds SET committed_cents = committed_cents - ?, paid_cents = paid_cents + ?
+        `UPDATE funds SET committed_cents = committed_cents - CAST(? AS INTEGER), paid_cents = paid_cents + CAST(? AS INTEGER)
           WHERE id = ? AND nonprofit_id = ?`,
       )
       .run(request.amount_cents, request.amount_cents, request.fund_id, caller.nonprofitId);

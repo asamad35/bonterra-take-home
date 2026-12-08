@@ -6,6 +6,7 @@ import {
   callTool,
   expectFundTotalsMatchRequests,
   fundLine,
+  listRequests,
   ok,
   requestCount,
 } from '../helpers/t4-tools.js';
@@ -15,7 +16,7 @@ import {
 //   When   the identical call is sent again with K1
 //   Then   the same request id is returned with created: false. list_requests shows exactly one
 //          request.
-// list_requests is built in parallel (T3), so "exactly one request" is counted in the table.
+// The table is counted too: list_requests shows the caller's nonprofit only, the count covers all.
 
 let t: TestDatabase;
 beforeEach(() => {
@@ -43,6 +44,7 @@ describe('AC-09: create is retried', () => {
     expect(second.created).toBe(false);
     expect(second.request.id).toBe(first.request.id);
     expect(second.request).toEqual(first.request);
+    expect(ok(listRequests(t.db, {}, 'a_caseworker_1'))).toEqual({ requests: [first.request], has_more: false });
     expect(requestCount(t.db)).toBe(1);
     expect(fundLine(t.db, 'a_fund_1')).toBe('0.00 / 0.00 / 10000.00');
     expectFundTotalsMatchRequests(t.db);
@@ -86,6 +88,8 @@ describe('AC-09: create is retried', () => {
     expect(b.request.created_by).toBe('b_caseworker_1');
     const aRetry = ok(create(INPUT));
     expect(aRetry).toEqual({ request: a.request, created: false });
+    expect(ok(listRequests(t.db, {}, 'a_caseworker_1'))).toEqual({ requests: [a.request], has_more: false });
+    expect(ok(listRequests(t.db, {}, 'b_caseworker_1'))).toEqual({ requests: [b.request], has_more: false });
     expect(requestCount(t.db)).toBe(2);
     expectFundTotalsMatchRequests(t.db);
   });

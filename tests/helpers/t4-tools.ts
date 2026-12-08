@@ -5,13 +5,16 @@ import { resolveCaller } from '../../src/core/identity.js';
 import type { Db } from '../../src/db/connection.js';
 import { approveRequestTool } from '../../src/tools/approve-request.js';
 import { createRequestTool } from '../../src/tools/create-request.js';
+import { getRequestTool } from '../../src/tools/get-request.js';
+import { listRequestsTool } from '../../src/tools/list-requests.js';
 import { recordPaymentTool } from '../../src/tools/record-payment.js';
 import { rejectRequestTool } from '../../src/tools/reject-request.js';
 import type { ToolDefinition } from '../../src/tools/types.js';
 
-// T4 test helpers. They call the write tools' logic directly, in the order of the pipeline in
-// spec/tools/00-common.md: 1. identity (resolveCaller), 3. validation (the tool's own schema),
-// 4. tool logic. Step 2, the role check, belongs to the shared middleware (T5, AC-14).
+// T4 test helpers. They call the tools' logic directly (the four write tools, and get_request and
+// list_requests to read back), in the order of the pipeline in spec/tools/00-common.md:
+// 1. identity (resolveCaller), 3. validation (the tool's own schema), 4. tool logic.
+// Step 2, the role check, belongs to the shared middleware (T5, AC-14).
 //
 // Database checks read the tables directly, with SQL written here, so they do not depend on the
 // code under test.
@@ -97,6 +100,16 @@ export function reject(db: Db, requestId: string, reason?: string, staffId = 'a_
 
 export function pay(db: Db, requestId: string, staffId = 'a_finance_1'): CallResult {
   return callTool(db, staffId, recordPaymentTool, { request_id: requestId });
+}
+
+/** get_request, for reading a request back the way a client does. */
+export function getRequest(db: Db, requestId: string, staffId = 'a_manager_1'): CallResult {
+  return callTool(db, staffId, getRequestTool, { request_id: requestId });
+}
+
+/** list_requests with optional filters (status, fund_id, participant_id, offset). */
+export function listRequests(db: Db, filters: Record<string, unknown> = {}, staffId = 'a_manager_1'): CallResult {
+  return callTool(db, staffId, listRequestsTool, filters);
 }
 
 // ---------------------------------------------------------------------------------------------
