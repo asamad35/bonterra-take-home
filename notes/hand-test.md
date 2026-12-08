@@ -90,3 +90,74 @@ Database check (integer cents, straight from SQLite):
 
 RESULT: 24/24 steps as expected; failed steps: none
 ```
+
+## Claude as the MCP client
+
+The run above uses a small Python client written for the test. This run uses Claude itself as the client. The Claude Code CLI (`claude -p`) is still signed out, so a second Claude Code session in the desktop app ran the test. It called the tools through its own MCP connection.
+
+| | |
+|---|---|
+| When | 02:31:21 to 02:32:12 IST on 2026-12-09 (first to last tool call), on main `6d35ca8`. Since `6658eaf`, the only change under `src/` is the new `src/demo.ts` |
+| Client | Claude Code desktop session, model `claude-sonnet-5-5` |
+| Servers | 5 from an uncommitted project `.mcp.json`, one per caller: `a_caseworker_1`, `a_manager_1`, `a_finance_1`, `b_manager_1`, and one with no `STAFF_ID`. Each ran `npm --silent --prefix <project dir> start` on one fresh, reset database |
+| Steps | 1–26 are scripted, one call each. 27 is exploratory: no ids given; find "Alicia" and the "Transport" fund with the list tools, then create a 25.50 request |
+| Result | **26 of 27 steps as expected, 0 unexpected, 1 not sent (step 12).** 28 calls to the server's tools in all |
+
+The orchestrator checked every row below against the session's own transcript, pairing each tool call with its result.
+
+| Step | Caller | Call | Expected | Got |
+|---|---|---|---|---|
+| 1 | caseworker | `list_participants {}` | 2 participants | same |
+| 2 | caseworker | `list_funds {}` | 2 funds | same |
+| 3 | caseworker | `create_request` a_participant_1, a_fund_1, `"300.00"`, key `claude-hand-0001` | PENDING, created true | same, id `bb4f33fa…` |
+| 4 | caseworker | same call, same key | same id, created false | same |
+| 5 | caseworker | `approve_request bb4f33fa…` | 403 FORBIDDEN | same |
+| 6 | b_manager | `approve_request bb4f33fa…` | 404 NOT_FOUND | same |
+| 7 | manager | `approve_request bb4f33fa…` | APPROVED | same |
+| 8 | manager | same again | 409 INVALID_STATE | same |
+| 9 | finance | `record_payment bb4f33fa…` | PAID | same |
+| 10 | finance | same again | 409 INVALID_STATE | same |
+| 11 | caseworker | `create_request` a_fund_2, `"800.00"` | 422 AMOUNT_EXCEEDS_ALLOCATION | same, allocation `"500.00"` in `details` |
+| 12 | caseworker | `create_request` with `amount` as the JSON number `300` | 400 VALIDATION_ERROR | **not sent** |
+| 13 | caseworker | `create_request` a_participant_2, a_fund_2, `"450.00"` | PENDING | same, id `76ddaf7c…` |
+| 14 | manager | `approve_request 76ddaf7c…` | APPROVED | same |
+| 15 | caseworker | `create_request` a_participant_1, a_fund_2, `"100.00"` | PENDING | same, id `0d07805e…` |
+| 16 | manager | `approve_request 0d07805e…` | 422 INSUFFICIENT_FUNDS | same, available `"50.00"` |
+| 17 | manager | `reject_request 0d07805e…`, reason "Outside this fund's purpose" | REJECTED | same |
+| 18 | manager | same again | 409 INVALID_STATE | same |
+| 19 | finance | `get_funding_summary a_fund_1` | 10000.00 / 0.00 / 300.00 / 9700.00 | same |
+| 20 | finance | `get_funding_summary a_fund_2` | 500.00 / 450.00 / 0.00 / 50.00 | same |
+| 21 | b_manager | `get_funding_summary a_fund_1` | 404 NOT_FOUND | same |
+| 22 | b_manager | `get_funding_summary b_fund_1` | 8000.00 / 0.00 / 0.00 / 8000.00 | same |
+| 23 | b_manager | `get_request bb4f33fa…` | 404 NOT_FOUND | same |
+| 24 | manager | `list_requests {}` | 3: PAID 300.00, APPROVED 450.00, REJECTED 100.00 | same |
+| 25 | nobody | `list_funds {}` | 401 UNAUTHENTICATED | same |
+| 26 | caseworker | `list_funds {"staff_id": "a_manager_1"}` | 400 VALIDATION_ERROR | same |
+| 27 | caseworker | `list_participants {"name": "Alicia"}`, `list_funds {"name": "Transport"}`, then `create_request` a_participant_2, a_fund_2, `"25.50"` | PENDING 25.50 | same, id `9e3c3dcb…` |
+
+Summaries read allocation / committed / paid / available.
+
+**Step 12 was not sent.** The schema types `amount` as a string. The session inferred that its client would send `300` as the string `"300"`, which passes validation and would add a stray request, so it did not send the call. That is an inference, not an observation. The JSON-number case is covered by step 12 of the raw run above (400 `VALIDATION_ERROR`, "expected string, received number") and by `tests/acceptance/ac-21-invalid-input.test.ts`.
+
+Database check by the orchestrator (`sqlite3` on the session's database, after the run):
+
+```
+bb4f33fa-1c1e-41a7-bf38-eadf61114ecd  a_participant_1  a_fund_1  30000 integer  PAID
+76ddaf7c-7217-4e1c-958c-ec9993eea8a7  a_participant_2  a_fund_2  45000 integer  APPROVED
+0d07805e-6a02-4e8f-b3e5-a339db9e8352  a_participant_1  a_fund_2  10000 integer  REJECTED  Outside this fund's purpose
+9e3c3dcb-ca17-4c5b-a824-43f062adcbc4  a_participant_2  a_fund_2   2550 integer  PENDING
+a_fund_1: allocation 1000000, committed 0 vs APPROVED sum 0, paid 30000 vs PAID sum 30000 -> MATCH
+a_fund_2: allocation 50000, committed 45000 vs APPROVED sum 45000, paid 0 vs PAID sum 0 -> MATCH
+b_fund_1: allocation 800000, committed 0 vs APPROVED sum 0, paid 0 vs PAID sum 0 -> MATCH
+```
+
+What the client reported:
+
+- Step 27 worked from the tool descriptions and schemas alone, with no guessing.
+- Error messages were clear, and `details` was useful. It found the `input:` prefix in step 26's message slightly odd.
+- No tool description says which role may call the tool. You learn it from the 403.
+- `create_request`'s description does not mention the allocation cap.
+
+The orchestrator checked with a script that all 9 tool descriptions in `src/tools/` match the spec's "Description (shown to the AI client)" text word for word. So the last two points are notes on the spec, not code defects.
+
+This run cannot see the servers' stdout, stderr or exit codes. The raw run above checks those.
