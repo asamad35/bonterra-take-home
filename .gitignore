@@ -1,0 +1,5 @@
+node_modules/
+
+# The SQLite database (and its -wal / -shm / -journal files) lives in the top-level data/ folder; never committed.
+# Anchored with a leading slash so a folder named data elsewhere (for example under src/ or tests/) is not ignored.
+/data/
