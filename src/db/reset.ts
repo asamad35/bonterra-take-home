@@ -47,26 +47,43 @@ const FUNDS: ReadonlyArray<readonly [id: string, nonprofitId: string, name: stri
 // database. (SQLite also drops them next to an empty file; the reset does not depend on that.)
 const SIDE_FILE_SUFFIXES = ['-wal', '-shm', '-journal'];
 
+/** Deletes the database file at `path` and its side files. A file that does not exist is skipped. */
+function removeDatabaseFiles(path: string): void {
+  for (const file of [path, ...SIDE_FILE_SUFFIXES.map((suffix) => path + suffix)]) {
+    rmSync(file, { force: true });
+  }
+}
+
 /**
  * Deletes the database at `path` (and its side files), then creates it again with the schema and
  * the seed data. Creates the folder if it does not exist. A process that still has the old file
  * open keeps using the deleted file, so servers should be stopped before a reset.
+ *
+ * Either the whole database is made, or no database file is left: if anything fails after the old
+ * database was deleted, the new, partly made file is deleted too and the original error is thrown.
  */
 export function resetDatabase(path: string): void {
   mkdirSync(dirname(path), { recursive: true });
-  for (const file of [path, ...SIDE_FILE_SUFFIXES.map((suffix) => path + suffix)]) {
-    rmSync(file, { force: true });
-  }
+  removeDatabaseFiles(path);
 
   const schema = readFileSync(new URL('./schema.sql', import.meta.url), 'utf8');
-  const db = createDatabase(path);
   try {
-    db.transaction(() => {
-      db.exec(schema);
-      loadSeed(db);
-    }).immediate();
-  } finally {
-    db.close();
+    const db = createDatabase(path);
+    try {
+      db.transaction(() => {
+        db.exec(schema);
+        loadSeed(db);
+      }).immediate();
+    } finally {
+      db.close();
+    }
+  } catch (error) {
+    // The transaction rolled back, but the file that `createDatabase` made is still there: an empty
+    // database, which the server's startup check would accept (every call would then fail with
+    // UNAUTHENTICATED and hide the real cause, spec/operations.md). The connection is closed by
+    // now, so the file and its side files can go.
+    removeDatabaseFiles(path);
+    throw error;
   }
 }
 
