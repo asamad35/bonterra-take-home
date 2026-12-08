@@ -201,7 +201,8 @@ export interface McpSession {
   close(): Promise<void>;
 }
 
-const openSessions = new Set<McpSession>();
+/** How to stop every server that was started and not stopped yet, including servers still starting. */
+const runningServers = new Set<() => Promise<void>>();
 const cleanups: Array<() => void> = [];
 
 /**
@@ -234,19 +235,48 @@ export async function startServer(options: { dbPath: string; staffId?: string })
   transport.onclose = () => markClosed();
 
   const client = new Client({ name: 't6-acceptance-tests', version: '1.0.0' });
+
+  // Registered before connect, so a teardown that runs while this server is still starting (for
+  // example because another server of the same Promise.all failed) stops it too. Safe to call more
+  // than once: a call with no process running only closes the client.
+  let stopRequested = false;
+  const stop = async (): Promise<void> => {
+    stopRequested = true;
+    runningServers.delete(stop);
+    const runningPid = transport.pid; // null when no process is running (not started, or closed)
+    await client.close();
+    if (runningPid !== null) {
+      await withTimeout(
+        processClosed,
+        EXIT_TIMEOUT_MS,
+        `The server (${who}, pid ${runningPid}) did not exit after its connection was closed.\n` +
+          `--- server stderr ---\n${stderrText}`,
+      );
+    }
+  };
+  runningServers.add(stop);
+
   let tools: Tool[];
   try {
     await client.connect(transport);
     tools = (await client.listTools()).tools;
   } catch (error) {
-    await client.close().catch(() => {});
+    await stop().catch(() => {});
     throw new Error(
       `The server (${who}) did not start: ${error instanceof Error ? error.message : String(error)}\n` +
         `--- server stderr ---\n${stderrText}`,
     );
   }
+  if (stopRequested) {
+    // Teardown ran while this server was starting: make sure its process is gone, then give up.
+    await stop();
+    throw new Error(`The server (${who}) was stopped while it was starting`);
+  }
   const pid = transport.pid;
-  if (pid === null) throw new Error(`The server (${who}) has no process id after connect`);
+  if (pid === null) {
+    await stop();
+    throw new Error(`The server (${who}) has no process id after connect`);
+  }
   const listed = new Map(tools.map((tool) => [tool.name, tool]));
 
   const session: McpSession = {
@@ -268,18 +298,8 @@ export async function startServer(options: { dbPath: string; staffId?: string })
       return expectError(await session.call(name, args), expected, `${name} by ${who}`);
     },
     stderr: () => stderrText,
-    async close() {
-      openSessions.delete(session);
-      await client.close();
-      await withTimeout(
-        processClosed,
-        EXIT_TIMEOUT_MS,
-        `The server (${who}, pid ${pid}) did not exit after its connection was closed.\n` +
-          `--- server stderr ---\n${stderrText}`,
-      );
-    },
+    close: stop,
   };
-  openSessions.add(session);
   return session;
 }
 
@@ -325,7 +345,7 @@ export function freshTempPath(): TempDbPath {
 
 /** For `afterEach`: stops every server still running, then deletes the test databases. */
 export async function stopServersAndCleanUp(): Promise<void> {
-  const results = await Promise.allSettled([...openSessions].map((session) => session.close()));
+  const results = await Promise.allSettled([...runningServers].map((stop) => stop()));
   while (cleanups.length > 0) cleanups.pop()?.();
   const failures = results.filter((result): result is PromiseRejectedResult => result.status === 'rejected');
   if (failures.length > 0) {
