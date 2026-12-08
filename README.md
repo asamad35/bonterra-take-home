@@ -212,7 +212,7 @@ Test files by acceptance criterion. Files are in `tests/acceptance/`; a name sta
 
 ### Full suite: `npm test`
 
-Run by the orchestrator on main `729e37d` (T0 to T6 and every review fix) at 01:48 IST on 2026-12-09, on macOS with Node 22.20.0 and npm 11.7.0. This commit adds only `src/demo.ts` and `README.md`, no test. The suite ran three times in a row. Every run gave 42 test files and 387 tests, all passed, exit code 0, in 35.79 s, 36.50 s and 35.86 s. No server process was left running. The output of the first run, with the project folder shown as `<project dir>`:
+Run by the orchestrator on main `729e37d` (T0 to T6 and every review fix) at 01:48 IST on 2026-12-09, on macOS with Node 22.20.0 and npm 11.7.0. The T7 commit (`ebd5ed2`) adds only `src/demo.ts` and `README.md`, no test. The suite ran three times in a row on `729e37d`. Every run gave 42 test files and 387 tests, all passed, exit code 0, in 35.79 s, 36.50 s and 35.86 s. No server process was left running. A fourth run, on `ebd5ed2` (T7 itself, after the fast-forward), gave the same result: 42 files, 387 of 387 tests, exit code 0, in 96.42 s, and no server process left running. The output of the first run, with the project folder shown as `<project dir>`:
 
 ```
 > community-bridge-mcp@0.1.0 test
@@ -230,7 +230,7 @@ Run by the orchestrator on main `729e37d` (T0 to T6 and every review fix) at 01:
 
 ### Type check: `npx tsc --noEmit`
 
-Run on `729e37d` plus this commit: no output, exit code 0. The run on `729e37d` alone also gave exit code 0.
+Run on `729e37d` plus the T7 commit (`ebd5ed2`): no output, exit code 0. The run on `729e37d` alone also gave exit code 0.
 
 ### Demo: `npm run demo --silent`
 
@@ -386,11 +386,11 @@ Checks that did not rest on an agent's word:
 - **Reviews.** One read-only review per task, from the diff and the spec only. Findings were fixed in a separate `TN: fix review findings` commit.
 - **`spec/` unchanged.** A hook (`.claude/hooks/protect-spec.mjs`) refuses edits of `spec/` in the main checkout; an attempted edit of `spec/requirements.md` was refused. The hook does not cover shell commands or worktree copies, so after every task the orchestrator ran `git diff --stat 723397f -- spec/` on the task's branch (the log shows it for T3 to T6). The diff is empty on the branch this README is on.
 - **Tests from the spec.** Tests are written from `spec/acceptance.md`, named with the `AC` id, and assert on `status` and `code`, not on message text.
-- **The end result.** The orchestrator ran `npm test` three times in a row on the final main commit, and tried the running servers by hand with a client (both under Test results).
+- **The end result.** The orchestrator ran `npm test` three times in a row on `729e37d` and once more on `ebd5ed2` (T7 itself, after the fast-forward), and tried the running servers by hand with a client (both under Test results).
 
 The human set the pace and the model choice: tasks overlap (00:45), no full suite after every task (00:52), Sonnet where possible and Opus where required (00:52). To meet the pace, the orchestrator ran T3 to T7 in parallel against an interface contract it wrote once T2's code landed.
 
-Deviations from `spec/plan.md`, all made to finish faster and all in the log: tasks overlapped and reviews did not block the next task; T3 to T7 ran in parallel (the plan has T6 and T7 after T3 to T5); builders ran only their own tests, and the full suite ran on the main branch from 01:18 on, not after every merge (and three times in a row at the end, 01:49); T0 and T1 ran on stand-ins (a general-purpose agent given the agent file's instructions), because the custom agent types were not loaded in the session until 00:41. One commit per task, except T2 and T4 (two each), plus the review-fix commits (spec questions 3 and 17).
+Deviations from `spec/plan.md`, all made to finish faster and all in the log: tasks overlapped and reviews did not block the next task; T3 to T7 ran in parallel (the plan has T6 and T7 after T3 to T5); builders ran only their own tests, and the full suite ran on the main branch from 01:18 on, not after every merge (and three times in a row at the end, 01:48); T0 and T1 ran on stand-ins (a general-purpose agent given the agent file's instructions), because the custom agent types were not loaded in the session until 00:41. One commit per task, except T2 and T4 (two each), plus the review-fix commits (spec questions 3 and 17).
 
 **Example 1: specification.** *Instruction:* build from `spec/`. The spec is read-only, and anything unclear or wrong is reported, not worked around (`CLAUDE.md` rule 1). *AI output:* before any code, the orchestrator read all of `spec/` and flagged that the client configuration in `spec/operations.md` starts the server with `npm start`, which the "Not yet verified" table of `spec/sdk-notes.md` lists. *Verification:* by running it. With npm 11.7.0, `npm start` writes npm's own banner lines (`> community-bridge-mcp@0.1.0 start`, `> tsx src/mcp/server.ts`) to stdout before the first protocol message, and a client would read them as garbage (`SYS-4`, `AC-24`). With `npm --silent --prefix <project dir> start` the first line on stdout is the protocol message. The spec was not changed; this is spec question 2, and the client configuration above uses the flags.
 
@@ -417,7 +417,7 @@ Wrong agent output, from the log (more detail in [`notes/ai-log.md`](notes/ai-lo
 |------|------|
 | Specification and plan | Not measured in this build. The `spec/` files existed before the build started; they were last changed at 23:36 on 2026-12-08. |
 | Build from the spec by agents | The orchestrator started at 23:46 on 2026-12-08 (IST). The first commit, `723397f` (the specification), is dated 23:53:23. T0 done 00:28, T1 01:00, T2 01:04, T4 01:12, T3 01:13, T5 01:17, T6 01:23; final suite on `729e37d` at 01:48 (start and end of every task: [`notes/ai-log.md`](notes/ai-log.md)). |
-| Total | From the first commit (23:53:23 on 2026-12-08) to this commit (at about 02:07 IST on 2026-12-09): about 2 h 14 min. One more commit follows this one; it adds only the notes (`notes/`). |
+| Total | From the first commit (23:53:23 on 2026-12-08) to the T7 commit `ebd5ed2` (at about 02:07 IST on 2026-12-09): about 2 h 14 min. Two more commits follow it: `T7: fix review findings` (README wording) and one that adds only the notes (`notes/`). |
 
 Limitations:
 
