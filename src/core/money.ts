@@ -13,7 +13,8 @@ const AMOUNT_PATTERN = /^\d{1,9}(\.\d{1,2})?$/;
 export const amountSchema = z
   .string()
   .regex(AMOUNT_PATTERN, {
-    error: 'must be a decimal USD string with at most 9 digits before the decimal point and at most 2 after it, for example "300.10"',
+    // The wording of spec/tools/03-create-request.md, example 6; `validateInput` puts `amount: ` in front.
+    error: 'must be a dollar amount with at most 2 decimals, for example "300.00"',
     abort: true,
   })
   .refine((amount) => /[1-9]/.test(amount), { error: 'must be greater than zero' });

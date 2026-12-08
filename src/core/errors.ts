@@ -77,9 +77,12 @@ export function validateInput<S extends z.ZodType>(schema: S, raw: unknown): z.o
   return result.data;
 }
 
-/** A `ToolError` keeps its own body. Anything else is a bug: 500 with no internal detail (SYS-7). */
+/**
+ * A `ToolError` keeps its own body. `INTERNAL_ERROR` never does: whether it comes from a
+ * `ToolError` or from anything else (a bug), the body is 500 with no internal detail (SYS-7).
+ */
 export function toErrorBody(err: unknown): ErrorBody {
-  if (err instanceof ToolError) {
+  if (err instanceof ToolError && err.code !== 'INTERNAL_ERROR') {
     return err.toBody();
   }
   return { status: STATUS_BY_CODE.INTERNAL_ERROR, code: 'INTERNAL_ERROR', message: 'Internal error' };
@@ -92,10 +95,18 @@ export function successResult<T extends Record<string, unknown>>(output: T) {
   };
 }
 
+/**
+ * The tool result for an error. `status` always comes from the code (`STATUS_BY_CODE`), never from
+ * the body passed in, so a result whose status disagrees with its code cannot be sent (AC-25).
+ */
 export function errorResult(body: ErrorBody) {
+  const sent: ErrorBody = { status: STATUS_BY_CODE[body.code], code: body.code, message: body.message };
+  if (body.details !== undefined) {
+    sent.details = body.details;
+  }
   return {
     isError: true as const,
-    content: [{ type: 'text' as const, text: JSON.stringify(body) }],
-    structuredContent: body,
+    content: [{ type: 'text' as const, text: JSON.stringify(sent) }],
+    structuredContent: sent,
   };
 }
