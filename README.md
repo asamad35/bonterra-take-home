@@ -354,16 +354,25 @@ The database now holds the demo data. Run "npm run reset" to start clean again.
 
 ### Hand test with a client (not part of `npm test`)
 
-Run by the orchestrator at 01:38 to 01:40 IST on main `6658eaf`. The only commit after it, `729e37d`, changes tests, not `src/`. The full transcript is in [`notes/hand-test.md`](notes/hand-test.md).
+**Part 1: raw JSON-RPC.** Run by the orchestrator at 01:38 to 01:40 IST on main `6658eaf`. The only commit after it, `729e37d`, changes tests, not `src/`. The full transcript is in [`notes/hand-test.md`](notes/hand-test.md).
 
 - **The Claude Code CLI as the MCP client did not run.** The plan was `claude -p --mcp-config <file> --strict-mcp-config`, with one server per caller. The four servers started through the documented client command (`npm --silent --prefix <project dir> start`, `STAFF_ID` and `DB_PATH` in `env`) and connected: 4 servers with 9 tools each, 36 tools. But the CLI could not run the prompt: "Failed to authenticate: OAuth session expired and could not be refreshed" (`claude auth status`: `loggedIn: false`). Signing in is for the user, so it was not done.
 - **Raw MCP JSON-RPC: 24 of 24 steps as expected.** A throwaway Python client without the MCP SDK started five server processes exactly as the client configuration does (`a_caseworker_1`, `a_manager_1`, `a_finance_1`, `b_manager_1` of nonprofit B, and one with no `STAFF_ID`), against one fresh database. It listed the tools (9 each) and made the calls: create and retry, approve, pay, a case worker approving (403), another nonprofit's request and fund (404), a repeated approve and a repeated payment (409), an amount above the allocation and an approval above the available funds (422), a number instead of a string for the amount, an extra `staff_id` field (400), and a call with no `STAFF_ID` (401). Every process exited 0; no line on stdout was anything but a protocol message; each call left one log line on stderr; and the fund totals in SQLite equal the sums of the requests. A first run scored 20 of 22: the two misses were mistakes in the throwaway script (it called `get_funding_summary` without the required `fund_id`, and the server's 400 was right). The script was corrected and run again on a fresh database.
 
+**Part 2: Claude as the MCP client.** Run at about 02:30 IST on 2026-12-09, on main `6d35ca8`, by a second Claude Code session (Sonnet 5.5, in the desktop app). Nothing in `src/mcp` or `src/tools` has changed since `6658eaf`, the commit part 1 ran on.
+
+- **Setup.** The session loaded 5 MCP servers from an uncommitted project `.mcp.json`, one per caller: `a_caseworker_1`, `a_manager_1`, `a_finance_1`, `b_manager_1`, and one with no `STAFF_ID`. All used the documented command (`npm --silent --prefix <project dir> start`) and a throwaway database, freshly reset.
+- **Result: 26 of 27 steps as expected, 0 unexpected, 1 not sent.** The 27 steps were 26 scripted (steps 1 to 26) and 1 exploratory task (step 27), made through its own MCP tools. Covered: lists, create, an idempotent retry, a wrong role (403), another nonprofit (404), approve, a repeated approve (409), pay, a repeated pay (409), an amount over the allocation (422), insufficient funds (422), reject, a repeated reject (409), funding summaries in both nonprofits (cross-nonprofit: 404), `list_requests`, no identity (401), and an identity field in the input (400).
+- **Not sent: step 12, an amount as a JSON number,** so 25 scripted calls went out. The session inferred that its client would send `300` as the string `"300"`, because the schema types `amount` as a string; it did not observe this. That check rests on part 1 (step 12 in its transcript) and on `AC-21`.
+- **The exploratory task (step 27).** With no ids given, find the participant "Alicia" and the "Transport" fund with the list tools, then create a 25.50 request. It succeeded from the tool descriptions alone.
+- **Database afterwards,** checked by the orchestrator with `sqlite3`: 4 requests, all in integer cents: PAID 300.00, APPROVED 450.00, REJECTED 100.00 (its reason is stored) and PENDING 25.50. Each fund's committed total equals the sum of its APPROVED requests, and its paid total the sum of its PAID requests.
+- **Two notes from the client,** listed under [Next priorities](#next-priorities): no tool description says which role may call the tool (you learn it from the 403), and the `create_request` description does not mention the allocation cap.
+
 ### Failed and unrun checks
 
 - **One flaky test during the build.** Of seven full runs on the main branch before its fix, two had one failing test (at 01:23, and the second of four reproduction runs at 01:25). Only the second was captured by name: the `AC-08` round-trip test in `tests/unit/money.test.ts` (a loop over 100,001 values), `Test timed out in 5000ms` while the machine was busy. It is a timing problem, not a wrong result. Fixed in commit `ddf850e` with an explicit 60 s timeout on that one test; the three final runs above passed.
-- **The Claude Code CLI as the MCP client did not run:** it is signed out (see the hand test).
-- **Not run:** Windows, and a real AI assistant calling the tools. The tests and the demo drive the server with the MCP client library, and the hand test with raw JSON-RPC.
+- **The Claude Code CLI (`claude -p`) as the MCP client did not run:** it is signed out. Claude was run as the MCP client instead, from a second Claude Code session in the desktop app (part 2 of the hand test).
+- **Not run:** Windows. The tests and the demo drive the server with the MCP client library, and part 1 of the hand test with raw JSON-RPC.
 - **No skipped tests.** There is no `.skip`, `.only` or `.todo` under `tests/`. Every acceptance id, `AC-01` to `AC-26`, has at least one test.
 - **`SYS-6` has no `AC` id.** The spec checks it by inspection; `tests/unit/dependencies.test.ts` automates the inspection (spec question 12).
 
@@ -386,7 +395,7 @@ Checks that did not rest on an agent's word:
 - **Reviews.** One read-only review per task, from the diff and the spec only. Findings were fixed in a separate `TN: fix review findings` commit.
 - **`spec/` unchanged.** A hook (`.claude/hooks/protect-spec.mjs`) refuses edits of `spec/` in the main checkout; an attempted edit of `spec/requirements.md` was refused. The hook does not cover shell commands or worktree copies, so after every task the orchestrator ran `git diff --stat 723397f -- spec/` on the task's branch (the log shows it for T3 to T6). The diff is empty on the branch this README is on.
 - **Tests from the spec.** Tests are written from `spec/acceptance.md`, named with the `AC` id, and assert on `status` and `code`, not on message text.
-- **The end result.** The orchestrator ran `npm test` three times in a row on `729e37d` and once more on `ebd5ed2` (T7 itself, after the fast-forward), and tried the running servers by hand with a client (both under Test results).
+- **The end result.** The orchestrator ran `npm test` three times in a row on `729e37d` and once more on `ebd5ed2` (T7 itself, after the fast-forward), and tried the running servers by hand with a client (both under Test results). Claude itself was also used as the MCP client, by a second Claude Code session (part 2 of the hand test).
 
 The human set the pace and the model choice: tasks overlap (00:45), no full suite after every task (00:52), Sonnet where possible and Opus where required (00:52). To meet the pace, the orchestrator ran T3 to T7 in parallel against an interface contract it wrote once T2's code landed.
 
@@ -417,7 +426,7 @@ Wrong agent output, from the log (more detail in [`notes/ai-log.md`](notes/ai-lo
 |------|------|
 | Specification and plan | Not measured in this build. The `spec/` files existed before the build started; they were last changed at 23:36 on 2026-12-08. |
 | Build from the spec by agents | The orchestrator started at 23:46 on 2026-12-08 (IST). The first commit, `723397f` (the specification), is dated 23:53:23. T0 done 00:28, T1 01:00, T2 01:04, T4 01:12, T3 01:13, T5 01:17, T6 01:23; final suite on `729e37d` at 01:48 (start and end of every task: [`notes/ai-log.md`](notes/ai-log.md)). |
-| Total | From the first commit (23:53:23 on 2026-12-08) to the T7 commit `ebd5ed2` (at about 02:07 IST on 2026-12-09): about 2 h 14 min. Two more commits follow it: `T7: fix review findings` (README wording) and one that adds only the notes (`notes/`). |
+| Total | From the first commit (23:53:23 on 2026-12-08) to the T7 commit `ebd5ed2` (at about 02:07 IST on 2026-12-09): about 2 h 14 min. Two more commits follow it: `T7: fix review findings` (README wording) and one that adds only the notes (`notes/`). After those come the hand-test commit (`T7: hand test with Claude as the MCP client`) and one more notes commit. |
 
 Limitations:
 
@@ -429,7 +438,7 @@ Limitations:
 - **Protocol-level errors give 500, not 400.** The input checks (400) cover the tool's arguments only. A bad field in the MCP message itself, outside the arguments (for example `params.task: 5` in a `tools/call` request), is refused by the SDK and comes back as `500 INTERNAL_ERROR` with the message "Internal error"; the detail goes to stderr only. Checked on this build.
 - **Simulated payments only,** always the full amount, once. No partial payments, refunds, cancellations or edits (non-goals).
 - **Experimental SDK feature.** The `tools/call` middleware is marked experimental; the SDK version is pinned exactly.
-- **Not checked:** behaviour on Windows, and use by a real AI assistant (see Test results).
+- **Not checked:** behaviour on Windows. An AI assistant as the client was tried in one hand test, with Claude (see Test results).
 
 ## Spec questions
 
@@ -448,4 +457,5 @@ Limitations:
 4. **Business answers to `spec/open-questions.md`** (is a rejection reason mandatory? can allocations change?), then update the spec first, as the plan requires.
 5. **Two small fixes:** stable paging for `list_requests` (a cursor instead of an offset), and a 400 instead of a 500 for a bad protocol-level field.
 6. **Operations:** a request id in every log line, counters for `INSUFFICIENT_FUNDS` and `INTERNAL_ERROR`, and a scheduled run of the `FUND-7` totals check on live data.
-7. **A line-by-line human review** of the money, transaction, pipeline and tenant-filter code, as a check that is independent of the reviewing agents, and a trial with a real AI assistant as the MCP client.
+7. **A line-by-line human review** of the money, transaction, pipeline and tenant-filter code, as a check that is independent of the reviewing agents.
+8. **Tool descriptions:** say which role may call each tool, and mention the allocation cap in `create_request`. Both are notes from the hand test with Claude as the client: it learned the role only from the 403, and the cap is not in the description. The descriptions are the spec's text word for word (`spec/tools/`), so these are notes on the spec, not defects.
