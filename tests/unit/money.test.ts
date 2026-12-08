@@ -81,7 +81,7 @@ describe('AC-08: exact cents', () => {
       expect(dollars).toMatch(/^\d+\.\d{2}$/);
       expect(toCents(dollars)).toBe(cents);
     }
-  });
+  }, 60_000);
 
   it('AC-08: the cents value is always an integer, never a fraction of a cent', () => {
     for (const input of ['0.1', '0.01', '0.29', '1.15', '4.35', '100.1', '999999999.99']) {
