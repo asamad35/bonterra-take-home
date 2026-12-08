@@ -1,6 +1,15 @@
+import { LATEST_PROTOCOL_VERSION } from '@modelcontextprotocol/client';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createTestDatabase, type TestDatabase } from '../helpers/database.js';
-import { REAL_SERVER, STUB_SERVER, connect, expectError, type McpSession } from '../helpers/t5-mcp.js';
+import {
+  REAL_SERVER,
+  STUB_SERVER,
+  connect,
+  expectError,
+  rawSession,
+  type McpSession,
+  type ToolResult,
+} from '../helpers/t5-mcp.js';
 import { STUB } from '../helpers/t5-stub-tools.js';
 
 // AC-20 · Order of checks (SYS-8, ROLE-5), spec/acceptance.md:
@@ -16,7 +25,8 @@ import { STUB } from '../helpers/t5-stub-tools.js';
 // spec/tools/04-approve-request.md (request_id required), and rows 1 and 2 also against the real
 // server. Row 4 needs the tool's record check: stub tools here, the real server in T6.
 //
-// Also (orchestrator ruling): a tools/call with no `arguments` is validated as {}.
+// Also (orchestrator ruling): a tools/call with no `arguments` is validated as {}. Only a missing
+// `arguments` counts as {}: `arguments: null` is invalid input, 400 VALIDATION_ERROR (INPUT-3).
 
 let t: TestDatabase;
 const sessions: McpSession[] = [];
@@ -71,5 +81,13 @@ describe('AC-20: order of checks', { timeout: 60_000 }, () => {
 
     // A tool with a required field still answers 400 on the missing field.
     expectError(await manager.call('approve_request'), 400, 'VALIDATION_ERROR');
+  });
+
+  it('a tools/call with arguments: null answers 400 VALIDATION_ERROR (real server)', async () => {
+    // Raw JSON-RPC, so `"arguments": null` reaches the server exactly as written.
+    const session = await rawSession(REAL_SERVER, t.path, 'a_manager_1', LATEST_PROTOCOL_VERSION, [
+      { method: 'tools/call', params: { name: 'list_funds', arguments: null } },
+    ]);
+    expectError(session.responses.get(2)?.result as ToolResult, 400, 'VALIDATION_ERROR');
   });
 });

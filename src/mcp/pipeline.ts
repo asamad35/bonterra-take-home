@@ -66,7 +66,9 @@ export function createToolCallMiddleware({ db, tools, staffId }: PipelineOptions
       }
 
       // 3. Input (INPUT-3, AUTH-3): the tool's own strict schema; unknown fields are rejected.
-      const input = validateInput(tool.inputSchema, params.arguments ?? {});
+      // Only a missing `arguments` counts as {} (MCP makes it optional); null or any other value is
+      // validated as sent, so it fails the object schema.
+      const input = validateInput(tool.inputSchema, params.arguments === undefined ? {} : params.arguments);
 
       // 4. The SDK's handler, which calls the wrapper below, with the validated input.
       const forwarded = { ...request, params: { ...params, arguments: input } };
