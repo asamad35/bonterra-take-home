@@ -41,6 +41,32 @@ Amounts go in and come out as dollar strings (`"300.00"`). Inside the server the
 
 First run: `npm install`, `npm run reset`, `npm test`, `npm run demo`. There is no build step.
 
+## Try it in the MCP Inspector
+
+The [MCP Inspector](https://github.com/modelcontextprotocol/inspector) is a browser UI for calling the tools by hand. [`inspector.json`](inspector.json) gives it four people to act as: `case_worker`, `program_manager` and `finance` in nonprofit A, and `other_nonprofit`, a manager in nonprofit B.
+
+From the project folder, with Node 22:
+
+```bash
+npm install
+npm run reset
+npx @modelcontextprotocol/inspector@2.18.0 --config inspector.json
+```
+
+The Inspector opens in your browser. For each step below: in **Servers**, switch on the person (one at a time, so switch the previous one off first); in **Tools**, pick the tool, turn on **Edit as JSON**, paste the payload and click **Execute Tool**.
+
+1. `case_worker` → `create_request`. The request comes back `PENDING`; copy `request.id` from **Results**.
+   ```json
+   {"participant_id": "a_participant_1", "fund_id": "a_fund_1", "amount": "100.00", "purpose": "Rent support", "idempotency_key": "readme-demo-1"}
+   ```
+2. `program_manager` → `approve_request` with `{"request_id": "<id>"}` → `APPROVED`.
+3. `finance` → `record_payment` with the same payload → `PAID`.
+4. `finance` → `get_funding_summary` with `{"fund_id": "a_fund_1"}` → paid `100.00`, available `9900.00`.
+5. `finance` → `record_payment` again → refused, 409 `INVALID_STATE`: a request is paid only once.
+6. `other_nonprofit` → `get_request` with `{"request_id": "<id>"}` → refused, 404 `NOT_FOUND`: nonprofit B cannot see nonprofit A's requests.
+
+The Inspector shows every refusal as "Tool Call Failed … -32602", because it checks error answers against the tool's success format. The server's real answer is in the **Protocol** panel on the right: expand the latest `tools/call`. The ⚠ "Schema portability" warnings are about fields that can be `null`; they do not affect the calls.
+
 ## Storage and reset
 
 - One SQLite file: `data/community-bridge.db` (not committed). Set `DB_PATH` to use another file. Data stays in the file across restarts. Every server process, whatever its `STAFF_ID`, uses the same file.

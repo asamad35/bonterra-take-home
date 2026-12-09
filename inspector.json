@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "case_worker":     { "command": "npm", "args": ["--silent", "start"], "env": { "STAFF_ID": "a_caseworker_1" } },
+    "program_manager": { "command": "npm", "args": ["--silent", "start"], "env": { "STAFF_ID": "a_manager_1" } },
+    "finance":         { "command": "npm", "args": ["--silent", "start"], "env": { "STAFF_ID": "a_finance_1" } },
+    "other_nonprofit": { "command": "npm", "args": ["--silent", "start"], "env": { "STAFF_ID": "b_manager_1" } }
+  }
+}
