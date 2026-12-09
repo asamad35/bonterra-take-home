@@ -55,17 +55,19 @@ npx @modelcontextprotocol/inspector@2.18.0 --config inspector.json
 
 The Inspector opens in your browser. For each step below: in **Servers**, switch on the person (one at a time, so switch the previous one off first); in **Tools**, pick the tool, turn on **Edit as JSON**, paste the payload and click **Execute Tool**.
 
-1. `case_worker` → `create_request`. The request comes back `PENDING`; copy `request.id` from **Results**.
+1. `case_worker` → `create_request`. The request comes back `PENDING`; copy `request.id` from **Results**. It is the `<id>` in the later steps.
    ```json
    {"participant_id": "a_participant_1", "fund_id": "a_fund_1", "amount": "100.00", "purpose": "Rent support", "idempotency_key": "readme-demo-1"}
    ```
 2. `program_manager` → `approve_request` with `{"request_id": "<id>"}` → `APPROVED`.
-3. `finance` → `record_payment` with the same payload → `PAID`.
-4. `finance` → `get_funding_summary` with `{"fund_id": "a_fund_1"}` → paid `100.00`, available `9900.00`.
-5. `finance` → `record_payment` again → refused, 409 `INVALID_STATE`: a request is paid only once.
-6. `other_nonprofit` → `get_request` with `{"request_id": "<id>"}` → refused, 404 `NOT_FOUND`: nonprofit B cannot see nonprofit A's requests.
+3. `finance` → `record_payment` with `{"request_id": "<id>"}` → `PAID`.
+4. `finance` → `get_funding_summary` with `{"fund_id": "a_fund_1"}` → allocation `10000.00`, paid `100.00`, available `9900.00`.
+5. `finance` → `record_payment` again with `{"request_id": "<id>"}` → "Tool Call Failed": refused with 409 `INVALID_STATE`, a request is paid only once.
+6. `other_nonprofit` → `get_request` with `{"request_id": "<id>"}` → "Tool Call Failed": refused with 404 `NOT_FOUND`, nonprofit B cannot see nonprofit A's requests.
 
 The Inspector shows every refusal as "Tool Call Failed … -32602", because it checks error answers against the tool's success format. The server's real answer is in the **Protocol** panel on the right: expand the latest `tools/call`. The ⚠ "Schema portability" warnings are about fields that can be `null`; they do not affect the calls.
+
+To start over, stop the Inspector (Ctrl+C), run `npm run reset` and start it again.
 
 ## Storage and reset
 
@@ -453,7 +455,7 @@ Wrong agent output, from the log (more detail in [`notes/ai-log.md`](notes/ai-lo
 |------|------|
 | Specification and plan | Not measured in this build. The `spec/` files existed before the build started; they were last changed at 23:36 on 2026-12-08. |
 | Build from the spec by agents | The orchestrator started at 23:46 on 2026-12-08 (IST). The first commit, `723397f` (the specification), is dated 23:53:23. T0 done 00:28, T1 01:00, T2 01:04, T4 01:12, T3 01:13, T5 01:17, T6 01:23; final suite on `729e37d` at 01:48 (start and end of every task: [`notes/ai-log.md`](notes/ai-log.md)). |
-| Total | From the first commit (23:53:23 on 2026-12-08) to the T7 commit `ebd5ed2` (at about 02:07 IST on 2026-12-09): about 2 h 14 min. Two more commits follow it: `T7: fix review findings` (README wording) and one that adds only the notes (`notes/`). After those come the hand-test commit `8c2c144` (`T7: hand test with Claude as the MCP client`, 02:38:38, 2 h 45 min 15 s after the first commit), a commit with its review fixes, and one more notes commit (`notes/` only). |
+| Total | From the first commit (23:53:23 on 2026-12-08) to the T7 commit `ebd5ed2` (at about 02:07 IST on 2026-12-09): about 2 h 14 min. Two more commits follow it: `T7: fix review findings` (README wording) and one that adds only the notes (`notes/`). After those come the hand-test commit `8c2c144` (`T7: hand test with Claude as the MCP client`, 02:38:38, 2 h 45 min 15 s after the first commit), a commit with its review fixes, and one more notes commit (`notes/` only). Later the same day came the MCP Inspector guide (`100ef3b`, 11:47:02), a commit with its review fixes, and a notes commit. |
 
 Limitations:
 
